@@ -2,7 +2,8 @@
 (() => {
   'use strict';
   const app = document.getElementById('app'), cfg = window.FORM_CONFIG, enc = new TextEncoder(), dec = new TextDecoder();
-  const m = /^#([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/.exec(location.hash), token = m?.[1], key = m?.[2];
+  // الرمز والمفتاح بعد # فلا يصلان إلى خادم الصفحة. يُقبل ما يلتصق بالرابط عند نسخه: مسافة أو نقطة أو قوس أو علامة اتجاه مخفية
+  const hash = (() => { try { return decodeURIComponent(location.hash); } catch { return location.hash; } })(), m = /(?:^|[^A-Za-z0-9_-])([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/.exec(hash), token = m?.[1], key = m?.[2];
   const b64 = (b) => { let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }, raw = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
   const aes = (use) => crypto.subtle.importKey('raw', raw(key), 'AES-GCM', false, [use]);
   const seal = async (ad, v) => { const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(ad) }, await aes('encrypt'), enc.encode(JSON.stringify(v)))), o = new Uint8Array(12 + ct.length); o.set(iv); o.set(ct, 12); return b64(o); };
@@ -40,11 +41,14 @@
       el('section', { className: 'card' }, text('المشكلات السلوكية', 'behavior', 500), text('ملاحظات', 'notes', 500), text('التوصيات', 'advice', 500), el('p', { className: 'sub', textContent: 'لا تكتب هنا معلومات صحية أو عائلية. أخبر المرشد التربوي بها مباشرة.' })), err, send, back);
   }
   async function start() {
+    if (hash.length < 2) return stop('استمارة تقييم الطلاب', 'الصفحة تعمل. تُفتح الاستمارة من الرابط الذي يرسله لك المرشد التربوي في واتساب، لا من هذا العنوان وحده.');
     if (!token) return stop('الرابط غير كامل', 'انسخ الرابط كله كما وصلك في واتساب، ثم افتحه.'); if (!cfg?.url || !globalThis.crypto?.subtle) return stop('تعذّر فتح الاستمارة', 'افتح الرابط بمتصفح حديث مثل Chrome.');
     show(el('p', { role: 'status', textContent: 'جارٍ فتح الاستمارة…' }));
     try { const r = await call('fr_form_open', { p_token: token }); F = await open('form', r.p); sent = new Set(r.sent); until = r.until; list(null); }
     catch (e) { if (e.message === 'gone') stop(...GONE); else if (e.message === 'net') stop('لا يوجد اتصال', 'تعذّر الوصول إلى الاستمارة. تحقق من الإنترنت.', start); else stop('الرابط غير كامل', 'انسخ الرابط كله كما وصلك في واتساب، ثم افتحه.'); }
   }
   addEventListener('beforeunload', (e) => { if ([...drafts.values()].some((a) => Object.keys(a.levels).length || a.strengths.length || a.weaknesses.length || a.behavior || a.notes || a.advice || a.more)) e.preventDefault(); });
+  // لصق الرابط الكامل والصفحة مفتوحة: يتغير ما بعد # وحده، والمتصفح لا يعيد التحميل من نفسه
+  addEventListener('hashchange', () => location.reload());
   void start();
 })();
